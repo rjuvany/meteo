@@ -1,0 +1,14 @@
+/vendor/
+/.env
+/.env.*
+!/.env.example
+/storage/cache/*
+!/storage/cache/.gitkeep
+/storage/logs/*
+!/storage/logs/.gitkeep
+/.phpunit.cache/
+/.phpunit.result.cache
+/coverage/
+.DS_Store
+/docker/data/
+/backups/

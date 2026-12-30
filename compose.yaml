@@ -1,0 +1,134 @@
+# Estació Meteo — Docker Compose (works with Portainer stacks).
+#
+#   cp .env.example .env    # fill in DB_* passwords and ECOWITT_* keys
+#   docker compose up -d --build
+#
+# Services: web (Nginx, port ${HTTP_PORT:-8080}), app (PHP-FPM), scheduler
+# (sync/aggregate/backfill loop) and db (bundled PostgreSQL 17).
+#
+# External database: set DB_HOST/DB_PORT/... in .env to your server and
+# start without the bundled one:
+#   COMPOSE_PROFILES= docker compose up -d --build web app scheduler
+# (the "db" service belongs to the "bundled-db" profile, enabled by default
+# through COMPOSE_PROFILES in .env; see .env.example).
+
+x-app-env: &app-env
+  APP_NAME: ${APP_NAME:-Estació Meteo}
+  APP_ENV: ${APP_ENV:-production}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Madrid}
+  APP_LOCALE: ${APP_LOCALE:-ca_ES}
+  STATION_NAME: ${STATION_NAME:-Estació Meteorològica de Calella}
+  STATION_LOCATION: ${STATION_LOCATION:-Calella, Barcelona}
+  STATION_LATITUDE: ${STATION_LATITUDE:-41.6136}
+  STATION_LONGITUDE: ${STATION_LONGITUDE:-2.6564}
+  STATION_ALTITUDE: ${STATION_ALTITUDE:-10}
+  DB_HOST: ${DB_HOST:-db}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_DATABASE: ${DB_DATABASE:-weather}
+  DB_USERNAME: ${DB_USERNAME:-weather_app}
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+  DB_SSLMODE: ${DB_SSLMODE:-prefer}
+  DB_MIGRATION_USERNAME: ${DB_MIGRATION_USERNAME:-weather_owner}
+  DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:-}
+  ECOWITT_API_KEY: ${ECOWITT_API_KEY:-}
+  ECOWITT_APPLICATION_KEY: ${ECOWITT_APPLICATION_KEY:-}
+  ECOWITT_MAC: ${ECOWITT_MAC:-}
+  ECOWITT_DEVICE_ID: ${ECOWITT_DEVICE_ID:-}
+  ECOWITT_BASE_URL: ${ECOWITT_BASE_URL:-https://api.ecowitt.net/api/v3}
+  ECOWITT_CONNECT_TIMEOUT: ${ECOWITT_CONNECT_TIMEOUT:-5}
+  ECOWITT_TIMEOUT: ${ECOWITT_TIMEOUT:-15}
+  ECOWITT_MAX_RETRIES: ${ECOWITT_MAX_RETRIES:-4}
+  WEATHER_SYNC_INTERVAL: ${WEATHER_SYNC_INTERVAL:-300}
+  DASHBOARD_REFRESH_INTERVAL: ${DASHBOARD_REFRESH_INTERVAL:-60}
+  WEATHER_STALE_THRESHOLD: ${WEATHER_STALE_THRESHOLD:-900}
+  RAW_PAYLOAD_RETENTION_DAYS: ${RAW_PAYLOAD_RETENTION_DAYS:-90}
+  WIND_CALM_THRESHOLD: ${WIND_CALM_THRESHOLD:-1.0}
+  CACHE_DRIVER: ${CACHE_DRIVER:-file}
+  CACHE_TTL: ${CACHE_TTL:-60}
+  API_RATE_LIMIT: ${API_RATE_LIMIT:-120}
+  EXPORT_RATE_LIMIT: ${EXPORT_RATE_LIMIT:-10}
+  EXPORT_MAX_ROWS: ${EXPORT_MAX_ROWS:-500000}
+  # Nginx (the "web" container) is the direct proxy in front of PHP-FPM.
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
+  LOG_LEVEL: ${LOG_LEVEL:-warning}
+  DEMO_MODE: ${DEMO_MODE:-false}
+
+services:
+  db:
+    image: postgres:17-alpine
+    profiles: ["bundled-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-weather}
+      POSTGRES_USER: ${DB_MIGRATION_USERNAME:-weather_owner}
+      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD must be set in .env}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+      METEO_RUNTIME_USER: ${DB_USERNAME:-weather_app}
+      METEO_RUNTIME_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      TZ: UTC
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/postgres/10-meteo-roles.sh:/docker-entrypoint-initdb.d/10-meteo-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: app
+    image: estacio-meteo-app:latest
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-1}
+    volumes:
+      - app-storage:/var/www/meteo/storage
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: app
+    image: estacio-meteo-app:latest
+    restart: unless-stopped
+    command: ["meteo-scheduler"]
+    environment:
+      <<: *app-env
+      AUTO_MIGRATE: "0"
+      LOG_STDERR: "1"
+    volumes:
+      - app-storage:/var/www/meteo/storage
+    depends_on:
+      app:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: web
+    image: estacio-meteo-web:latest
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    depends_on:
+      - app
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  db-data:
+  app-storage:

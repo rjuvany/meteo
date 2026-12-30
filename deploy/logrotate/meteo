@@ -1,0 +1,14 @@
+# Estació Meteo — application logs (JSON lines, one file per UTC day).
+# Files are already split per day; this compresses and expires them.
+# Install as /etc/logrotate.d/meteo.
+/var/www/meteo/storage/logs/*.log {
+    daily
+    rotate 30
+    maxage 30
+    missingok
+    notifempty
+    compress
+    delaycompress
+    nocreate
+    su www-data www-data
+}

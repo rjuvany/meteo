@@ -1,0 +1,12 @@
+[Unit]
+Description=Estació Meteo: run weather:sync every 5 minutes
+
+[Timer]
+# Keep in step with WEATHER_SYNC_INTERVAL.
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+# Estació Meteo — fetch the latest measurements from Ecowitt.
+# Install: copy meteo-*.service and meteo-*.timer to /etc/systemd/system/,
+# then: systemctl daemon-reload && systemctl enable --now meteo-sync.timer \
+#       meteo-aggregate.timer meteo-backfill.timer
+[Unit]
+Description=Estació Meteo: synchronise latest weather measurements
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/meteo
+ExecStart=/usr/bin/php /var/www/meteo/bin/console weather:sync --quiet
+# Exit code 75 = another run still holds the lock: not a failure.
+SuccessExitStatus=75
+TimeoutStartSec=240
+Nice=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/www/meteo/storage

@@ -1,0 +1,418 @@
+openapi: 3.1.0
+info:
+  title: Estació Meteo API
+  version: 1.0.0
+  description: |
+    Read-only public API of a personal Ecowitt weather station.
+
+    - Every successful response is `{"data": ..., "meta": {"demo": bool, "timezone": "Europe/Madrid"}}`.
+    - Errors are `{"error": {"code": string, "message": string, "details"?: object}}`.
+    - Timestamps are ISO 8601 with the station's local offset (Europe/Madrid). Data is stored in UTC.
+    - Units: °C, %, hPa, km/h, degrees, mm, mm/h, W/m², µg/m³, ppm.
+    - A missing value is `null`, never `0`.
+    - Rate limited per client IP (`API_RATE_LIMIT` per minute; exports use `EXPORT_RATE_LIMIT`).
+      A blocked request gets `429` with `Retry-After`.
+    - Cacheable responses carry a weak `ETag` and honour `If-None-Match` (`304`).
+    - When `meta.demo` is true, the data is synthetic and does not come from a real station.
+servers:
+  - url: /api/v1
+tags:
+  - name: live
+  - name: history
+  - name: system
+
+components:
+  parameters:
+    range:
+      name: range
+      in: query
+      description: Named period in station local time. `custom` requires `from` and `to`. Ranges are half-open `[from, to)`.
+      schema:
+        type: string
+        enum: [1h, 6h, 12h, 24h, 48h, 7d, 30d, today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, all, custom]
+    from:
+      name: from
+      in: query
+      description: Custom start. `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM` (local time) or ISO 8601 with offset.
+      schema: { type: string, maxLength: 40 }
+    to:
+      name: to
+      in: query
+      description: Custom end. A date-only value is inclusive (end of that local day).
+      schema: { type: string, maxLength: 40 }
+    metrics:
+      name: metrics
+      in: query
+      description: Comma-separated list of metric names (allowlisted).
+      schema: { type: string, example: "outdoor_temperature,outdoor_humidity" }
+  schemas:
+    Metric:
+      type: string
+      enum: [outdoor_temperature, indoor_temperature, feels_like, dew_point, heat_index, wind_chill,
+             outdoor_humidity, indoor_humidity, pressure_relative, pressure_absolute, wind_speed,
+             wind_gust, wind_direction, rainfall, rainfall_rate, solar_radiation, uv_index, pm1, pm25, pm10, co2]
+      description: |
+        `rainfall` is the per-interval increment derived from the station's cumulative counters
+        (summed over buckets). `wind_gust` and `rainfall_rate` aggregate with MAX,
+        `wind_direction` with the circular (vector) mean, the rest with AVG.
+    Range:
+      type: object
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        preset: { type: string }
+        seconds: { type: integer }
+    Meta:
+      type: object
+      properties:
+        demo: { type: boolean }
+        timezone: { type: string }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: validation_error }
+            message: { type: string }
+            details: { type: object }
+    Stat:
+      type: object
+      properties:
+        count: { type: integer }
+        min: { type: [number, "null"] }
+        min_at: { type: [string, "null"], format: date-time }
+        max: { type: [number, "null"] }
+        max_at: { type: [string, "null"], format: date-time }
+        avg: { type: [number, "null"], description: Only for averaged metrics. }
+        median: { type: [number, "null"], description: Only for averaged metrics. }
+        total: { type: [number, "null"], description: Only for summed metrics (rainfall). }
+    DirectionStat:
+      type: object
+      properties:
+        count: { type: integer }
+        mean: { type: [number, "null"], description: Circular mean in degrees, calm samples excluded. }
+        prevailing_sector: { type: [integer, "null"], minimum: 0, maximum: 15, description: Index into the 16-point compass (0 = N). }
+        prevailing_degrees: { type: [number, "null"] }
+        calm_count: { type: integer }
+  responses:
+    ValidationError:
+      description: Invalid parameter.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Too many requests.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      summary: Liveness and database check
+      responses:
+        '200':
+          description: Service status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [ok, degraded] }
+                  database: { type: string }
+                  time: { type: string, format: date-time }
+
+  /weather/current:
+    get:
+      tags: [live]
+      summary: Latest measurement with derived values, today's extremes, trends and astronomy
+      description: |
+        `status` is `online`, `stale` (older than `stale_threshold` seconds), `offline` or `no_data`.
+        Clients must not present a stale measurement as live. `derived` lists fields computed
+        by the server (e.g. dew point) instead of reported by the station; `flags` lists values
+        marked implausible by quality control.
+      responses:
+        '200':
+          description: Current conditions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      station: { type: object }
+                      generated_at: { type: string, format: date-time }
+                      measured_at: { type: [string, "null"], format: date-time }
+                      age_seconds: { type: [integer, "null"] }
+                      status: { type: string, enum: [online, stale, offline, no_data] }
+                      stale: { type: boolean }
+                      values: { type: object, additionalProperties: { type: [number, "null"] } }
+                      derived: { type: array, items: { type: string } }
+                      flags: { type: object }
+                      today: { type: object }
+                      trends: { type: object }
+                      astronomy: { type: object }
+                      condition: { type: object, description: Estimated from measurements only; never a forecast. }
+                      last_sync: { type: object }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /weather/history:
+    get:
+      tags: [history]
+      summary: Time series, aggregated into buckets
+      parameters:
+        - $ref: '#/components/parameters/metrics'
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+        - name: interval
+          in: query
+          schema: { type: string, enum: [auto, raw, 5m, 15m, 30m, 1h, 1d, 1w, 1M, 1y], default: auto }
+          description: Bucket size. Day and coarser buckets follow local calendar days. A request whose interval would exceed the point cap is rejected with a suggested interval.
+        - name: points
+          in: query
+          schema: { type: integer, minimum: 10, maximum: 5000, default: 600 }
+          description: Target number of points used by `interval=auto`.
+      responses:
+        '200':
+          description: |
+            `points[].n` is the number of measurements in the bucket. For averaged metrics at
+            hourly or coarser resolution `<metric>_min` / `<metric>_max` are included. Gaps are
+            represented by points whose values are `null`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      range: { $ref: '#/components/schemas/Range' }
+                      interval: { type: string }
+                      metrics: { type: array, items: { type: object } }
+                      points: { type: array, items: { type: object } }
+                      truncated: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /weather/summary:
+    get:
+      tags: [history]
+      summary: Statistics for a period
+      description: Flagged (implausible) values are excluded.
+      parameters:
+        - $ref: '#/components/parameters/metrics'
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+      responses:
+        '200':
+          description: Statistics per metric.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      range: { $ref: '#/components/schemas/Range' }
+                      measurement_count: { type: integer }
+                      expected_count: { type: integer }
+                      availability_pct: { type: number }
+                      stats:
+                        type: object
+                        additionalProperties:
+                          oneOf:
+                            - $ref: '#/components/schemas/Stat'
+                            - $ref: '#/components/schemas/DirectionStat'
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /weather/compare:
+    get:
+      tags: [history]
+      summary: Compare one metric over two periods
+      parameters:
+        - name: metric
+          in: query
+          schema: { $ref: '#/components/schemas/Metric' }
+        - name: preset
+          in: query
+          schema: { type: string, enum: [today_yesterday, month, year, custom], default: today_yesterday }
+        - { name: a_from, in: query, schema: { type: string } }
+        - { name: a_to, in: query, schema: { type: string } }
+        - { name: b_from, in: query, schema: { type: string } }
+        - { name: b_to, in: query, schema: { type: string } }
+        - name: points
+          in: query
+          schema: { type: integer, minimum: 10, maximum: 2000, default: 400 }
+      responses:
+        '200':
+          description: "`a` and `b` each contain `range`, `points[{offset, t, v}]` (offset in seconds from the period start) and `summary`."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      metric: { type: object }
+                      interval: { type: string }
+                      a: { type: object }
+                      b: { type: object }
+                      preset: { type: string }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /weather/wind-rose:
+    get:
+      tags: [history]
+      summary: Wind direction frequency by speed class
+      parameters:
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+      responses:
+        '200':
+          description: "`percent[sector][bin]`: 16 sectors (0 = N) × speed bins (`speed_bins` are upper limits in km/h, plus an open last bin). Calm samples (below `calm_threshold`) are counted separately."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      range: { $ref: '#/components/schemas/Range' }
+                      sectors: { type: integer }
+                      speed_bins: { type: array, items: { type: number } }
+                      counts: { type: array, items: { type: array, items: { type: integer } } }
+                      percent: { type: array, items: { type: array, items: { type: number } } }
+                      calm_percent: { type: number }
+                      calm_threshold: { type: number }
+                      total: { type: integer }
+
+  /weather/daily:
+    get:
+      tags: [history]
+      summary: Daily summaries (local days), monthly rainfall and annual temperature comparison
+      parameters:
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+      responses:
+        '200':
+          description: Climatology data.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      range: { $ref: '#/components/schemas/Range' }
+                      days: { type: array, items: { type: object } }
+                      monthly_rainfall: { type: array, items: { type: object, properties: { month: { type: string }, total: { type: [number, "null"] }, days: { type: integer }, rain_days: { type: integer } } } }
+                      annual_temperature: { type: array, items: { type: object, properties: { year: { type: integer }, month: { type: integer }, avg: { type: [number, "null"] }, min: { type: [number, "null"] }, max: { type: [number, "null"] } } } }
+
+  /weather/records:
+    get:
+      tags: [history]
+      summary: All-time records
+      responses:
+        '200':
+          description: "Each record is `{value, at}` or `null`; `at` is a timestamp, a local date (daily rain) or `YYYY-MM` (monthly rain)."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      records: { type: object }
+                      period: { type: object, properties: { first: { type: [string, "null"] }, last: { type: [string, "null"] } } }
+
+  /weather/observations:
+    get:
+      tags: [history]
+      summary: Paginated raw measurements
+      parameters:
+        - $ref: '#/components/parameters/metrics'
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 10, maximum: 500, default: 50 } }
+        - { name: sort, in: query, schema: { type: string, default: measured_at }, description: "`measured_at` or one of the requested metrics." }
+        - { name: dir, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+      responses:
+        '200':
+          description: "`rows[]` contain `t`, one key per metric and optional `flags` (metric → reason)."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      range: { $ref: '#/components/schemas/Range' }
+                      rows: { type: array, items: { type: object } }
+                      pagination: { type: object, properties: { page: { type: integer }, page_size: { type: integer }, total: { type: integer }, pages: { type: integer } } }
+                      sort: { type: object }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /weather/sensors:
+    get:
+      tags: [live]
+      summary: Additional sensors and their latest readings
+      responses:
+        '200':
+          description: Sensors (channels, batteries, soil, air quality…).
+
+  /weather/status:
+    get:
+      tags: [system]
+      summary: Data freshness and last synchronisation
+      responses:
+        '200':
+          description: Status.
+
+  /weather/export:
+    get:
+      tags: [history]
+      summary: Download raw measurements as CSV or JSON
+      description: |
+        Streams the stored measurements. CSV is UTF-8 with BOM, RFC 4180 quoting, and text
+        cells beginning with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` to prevent
+        formula injection. Limited to `EXPORT_MAX_ROWS` rows.
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, json], default: csv }
+        - $ref: '#/components/parameters/metrics'
+        - $ref: '#/components/parameters/range'
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
+      responses:
+        '200':
+          description: File download.
+          content:
+            text/csv: {}
+            application/json: {}
+        '413':
+          description: Too many rows; narrow the range.
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
