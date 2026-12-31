@@ -3,7 +3,7 @@
  * updates, pause while hidden, stale/offline indication, sparklines and
  * lazily loaded interactive charts.
  */
-import { api, config, fmt, i18n, initPwa, initThemeToggle, num, pick, setText, signed, t, whenVisible } from './lib/core.js';
+import { api, config, fmt, i18n, initPwa, initThemeToggle, localParts, num, pick, setText, signed, t, whenVisible } from './lib/core.js';
 import {
     baseOption, clearMessage, createChart, dataZoom, metricColor, palette, setRenderer, showMessage,
     timeAxis, timeTooltip, valueAxis,
@@ -11,6 +11,7 @@ import {
 
 const REFRESH_MS = Math.max(15, Number(config.refreshInterval) || 60) * 1000;
 const SERIES_REFRESH_MS = 5 * 60 * 1000;
+const FORECAST_REFRESH_MS = 30 * 60 * 1000;
 const root = document.getElementById('dashboard');
 
 let data = null;
@@ -254,6 +255,7 @@ async function refresh({ manual = false } = {}) {
                 return;
             }
             render(data);
+            if (manual || Date.now() - lastForecastFetch > FORECAST_REFRESH_MS) refreshForecast();
             if (manual || Date.now() - lastSeriesFetch > SERIES_REFRESH_MS) {
                 refreshSparklines();
                 if (chartsStarted) loadCharts();
@@ -289,6 +291,64 @@ document.addEventListener('visibilitychange', () => {
         else schedule();
     }
 });
+
+/* ------------------------------------------------------------------ */
+/* Forecast (Open-Meteo, through the internal API)                     */
+/* ------------------------------------------------------------------ */
+
+const forecastEl = document.getElementById('forecast');
+let forecast = null;
+let lastForecastFetch = Date.now();
+
+/** Age and day names are derived here, so an open or offline page never shows an outdated "today". */
+function renderForecast() {
+    if (!forecastEl || !forecast) return;
+    const age = forecast.fetched_at ? (Date.now() - new Date(forecast.fetched_at).getTime()) / 1000 : Infinity;
+    const todayMs = Date.parse(localParts().date);
+    const offset = (day) => Math.round((Date.parse(day.date) - todayMs) / 86400000);
+    const days = age > forecast.expiry_threshold ? [] : forecast.days.filter((day) => offset(day) >= 0);
+
+    forecastEl.hidden = days.length === 0;
+    if (!days.length) return;
+    const updated = forecastEl.querySelector('[data-forecast-updated]');
+    if (updated.getAttribute('datetime') !== forecast.fetched_at) {
+        setText(updated, fmt.dateTime(forecast.fetched_at));
+        updated.setAttribute('datetime', forecast.fetched_at);
+    }
+    forecastEl.querySelector('[data-forecast-stale]').hidden = age <= forecast.stale_threshold;
+
+    forecastEl.querySelectorAll('[data-forecast-day]').forEach((card, i) => {
+        const day = days[i];
+        card.hidden = !day;
+        if (!day) return;
+        const date = new Date(`${day.date}T00:00:00Z`);
+        const fields = {
+            name: [t('forecast.today'), t('forecast.tomorrow'), t('forecast.day_after')][offset(day)] ?? '',
+            date: `${i18n.weekdays_short[date.getUTCDay()]} ${date.getUTCDate()} ${i18n.months_short[date.getUTCMonth()]}`,
+            condition: t(`forecast_condition.${day.condition}`),
+            min: num(day.temperature_min, 0),
+            max: num(day.temperature_max, 0),
+            probability: num(day.precipitation_probability, 0),
+            rain: num(day.precipitation_sum, 1),
+            wind: num(day.wind_speed_max, 0),
+            direction: i18n.compass?.[day.compass_index] ?? '',
+            gust: num(day.wind_gust_max, 0),
+        };
+        for (const [name, text] of Object.entries(fields)) setText(card.querySelector(`[data-field="${name}"]`), text);
+        card.querySelector('[data-forecast-icon] use').setAttribute('href', ICON_HREF(day.icon));
+    });
+}
+
+async function refreshForecast() {
+    if (!forecastEl) return;
+    lastForecastFetch = Date.now();
+    try {
+        forecast = await api('/api/v1/weather/forecast');
+    } catch {
+        /* keep the previous forecast; renderForecast() flags or hides it by age */
+    }
+    renderForecast();
+}
 
 /* ------------------------------------------------------------------ */
 /* Sparklines                                                          */
@@ -505,6 +565,7 @@ function tickClock() {
         el.setAttribute('datetime', now.toISOString());
     }
     updateFreshness();
+    renderForecast();
 }
 
 /* ------------------------------------------------------------------ */
@@ -523,6 +584,11 @@ try {
     data = initial ? JSON.parse(initial.textContent || 'null') : null;
 } catch {
     data = null;
+}
+try {
+    forecast = JSON.parse(document.getElementById('initial-forecast')?.textContent || 'null');
+} catch {
+    forecast = null;
 }
 lastFetch = Date.now();
 lastSeriesFetch = Date.now();

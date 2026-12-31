@@ -19,6 +19,7 @@ final class Kernel
         'GET /' => ['page', 'dashboard'],
         'GET /historical' => ['page', 'historical'],
         'GET /api/v1/weather/current' => ['api', 'current'],
+        'GET /api/v1/weather/forecast' => ['api', 'forecast'],
         'GET /api/v1/weather/history' => ['api', 'history'],
         'GET /api/v1/weather/summary' => ['api', 'summary'],
         'GET /api/v1/weather/records' => ['api', 'records'],

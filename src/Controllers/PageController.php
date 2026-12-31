@@ -65,10 +65,31 @@ final class PageController
             'current' => $current,
             'sparklines' => $sparklines,
             'sensors' => $sensors,
+            'forecast' => $error === null ? $this->forecast() : null,
             'error' => $error,
         ]);
 
         return Response::html($html);
+    }
+
+    /**
+     * The forecast is optional: a failure (e.g. a pending migration) hides it
+     * without affecting the measurements.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function forecast(): ?array
+    {
+        if (!$this->app->config()->forecastEnabled()) {
+            return null;
+        }
+        try {
+            return $this->app->forecast()->forecast($this->app->stationContext()->id());
+        } catch (\Throwable $e) {
+            $this->app->logger()->error('Forecast rendering failed', ['exception' => $e]);
+
+            return null;
+        }
     }
 
     public function historical(Request $request): Response

@@ -9,6 +9,7 @@
  * @var array<string, mixed> $current
  * @var array<string, list<float|null>> $sparklines
  * @var list<array<string, mixed>> $sensors
+ * @var array<string, mixed>|null $forecast
  * @var string|null $error
  * @var array<string, mixed> $i18n
  * @var \Closure $t
@@ -171,6 +172,11 @@ ob_start();
             </div>
         </dl>
     </section>
+
+<?php if ($forecast !== null): ?>
+    <!-- Forecast (third party, not measurements) -->
+    <?= $view->partial('components/forecast', ['forecast' => $forecast]) ?>
+<?php endif; ?>
 
     <!-- Measurement cards -->
     <div class="cards">

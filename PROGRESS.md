@@ -15,6 +15,7 @@ This is the development log used to continue work across sessions. The phases ar
 | 6. Historical analysis, charts, stats, export | ✅ done |
 | 7. PWA, demo mode, security and performance | ✅ done |
 | 8. Tests, responsive check, deployment, docs | ✅ done (2026-12-30) |
+| 9. Three-day forecast (Open-Meteo), added after the original spec | ✅ done (2026-12-31) |
 
 All phases are implemented. Next steps: connect the real station (Ecowitt keys) and verify
 the items under "Unverified" below.
@@ -29,6 +30,14 @@ the items under "Unverified" below.
 - Headless Chrome (CDP), desktop 1280 px and mobile 390 px, light and dark: no console errors and
   no CSP violations, all 5 dashboard charts and 7 historical charts render, and there is no horizontal scroll.
 - `docker compose config` is valid. The images themselves were **not built** in this session.
+
+## Verification of the forecast (2026-12-31)
+
+- PHPUnit: 93 tests (88 unit, 5 integration against PostgreSQL 17.12 in Docker) pass.
+- Live `weather:forecast` call: stored values equal the raw Open-Meteo response. HTTP errors keep the previous forecast.
+- Headless Chrome at 390, 800 and 1280 px, light and dark: no console or CSP errors and no horizontal scroll.
+  Outdated (7 h), expired (25 h), missing table and demo mode all behave as designed.
+- Not run: the systemd timer, the cron line and the Docker scheduler loop (syntax-checked or reviewed only).
 
 ## Environment (developer machine)
 
@@ -70,6 +79,10 @@ the items under "Unverified" below.
     Versioned assets are cache-first. API responses are network-first, and the cached fallback is marked `X-From-Cache: 1`.
 16. **Docker.** Services are `web` (nginx), `app` (php-fpm, auto-migrate), `scheduler` (shell loop) and `db` (in the
     `bundled-db` profile). Leaving that profile out lets the stack use an external database.
+17. **Forecast.** Open-Meteo daily values, fetched hourly by `weather:forecast` into `weather_forecast_daily` (latest
+    only, replaced in one transaction). Four days are requested and three shown, so none is missing after midnight.
+    Coordinates are rounded to two decimals. The command does not take the shared sync lock. Outdated after 6 h, hidden
+    after 24 h, and disabled in demo mode or with `FORECAST_ENABLED=false`. Attribution (CC BY 4.0) is mandatory.
 
 ## Fixes found during verification
 

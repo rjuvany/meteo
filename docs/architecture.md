@@ -5,7 +5,7 @@ Estació Meteo is a small PHP application that has no framework. It has three en
 | Entry point | Purpose |
 |---|---|
 | `public/index.php` | Front controller for the pages (`/`, `/historical`) and the read-only API (`/api/v1/*`). |
-| `bin/console` | CLI commands: migrations, Ecowitt synchronisation, import, backfill, aggregation, demo data. |
+| `bin/console` | CLI commands: migrations, Ecowitt synchronisation, import, backfill, aggregation, forecast, demo data. |
 | `public/service-worker.js` | PWA offline behaviour (static assets; API responses are marked as cached and are never shown as live). |
 
 Only `public/` is web-accessible. Secrets live in `.env` (or container environment) outside it.
@@ -29,7 +29,11 @@ Browser ──► /api/v1/* ──► ApiController ──► CurrentWeatherServ
                                              └─► HistoryRepository / SummaryRepository (SQL aggregation)
 ```
 
-The browser never contacts Ecowitt, and credentials never leave the backend. Every CLI run is
+The forecast follows its own path: `weather:forecast` (hourly) → `OpenMeteoClient` → `OpenMeteoParser` →
+`ForecastRepository` → `ForecastService` → dashboard and `/api/v1/weather/forecast`. It never mixes with
+measurements, and a failure only hides that section.
+
+The browser never contacts Ecowitt or Open-Meteo, and credentials never leave the backend. Every CLI run is
 recorded in `weather_sync_logs`.
 
 ## Source layout
@@ -38,9 +42,9 @@ recorded in `weather_sync_logs`.
 |---|---|
 | `src/Support` | `Config` (validated env), `Container` (composition root), `Logger` (JSON lines with secret redaction), `Cache`, `Translator`, `Format`, helpers. |
 | `src/Database` | `Database` (thin PDO wrapper, advisory locks, cursors), `ConnectionFactory`, `Migrator`. |
-| `src/Weather` | Domain logic: `Metrics` allowlist, `UnitConverter`, `Calculations`, `QualityControl`, `RainfallCalculator`, `Astronomy`, `WeatherCondition`, `Intervals`, `Ecowitt/*`, `Demo/DemoGenerator`. |
+| `src/Weather` | Domain logic: `Metrics` allowlist, `UnitConverter`, `Calculations`, `QualityControl`, `RainfallCalculator`, `Astronomy`, `WeatherCondition`, `Intervals`, `Ecowitt/*`, `OpenMeteo/*`, `Demo/DemoGenerator`. |
 | `src/Repositories` | SQL access, one class per aggregate. All queries use prepared statements. |
-| `src/Services` | Use cases: sync, ingestion, rainfall, aggregation, history, export, date ranges. |
+| `src/Services` | Use cases: sync, ingestion, rainfall, aggregation, history, forecast, export, date ranges. |
 | `src/Http` | `Kernel` (routing, rate limiting, ETag/304, security headers), `Request`, `Response`, `View`, `SecurityHeaders`, `RateLimiter`. |
 | `src/Controllers` | `PageController` (server-rendered HTML), `ApiController` (JSON/CSV). |
 | `src/Commands` | Console commands. |

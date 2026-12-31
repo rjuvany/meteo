@@ -62,7 +62,7 @@ PHP 8.5+ (strict types, PSR-4, Composer, PDO, Guzzle, phpdotenv) · PostgreSQL 1
 composer install
 php bin/console migrate                      # uses DB_MIGRATION_* (owner); advisory-locked
 php bin/console weather:demo-seed --months=13   # DEMO_MODE=true only
-php bin/console weather:sync | weather:import --days=30 | weather:backfill | weather:aggregate --all | weather:status | weather:test-api
+php bin/console weather:sync | weather:import --days=30 | weather:backfill | weather:aggregate --all | weather:forecast | weather:status | weather:test-api
 php -S 127.0.0.1:8000 -t public public/index.php
 
 vendor/bin/phpunit                           # all tests (integration skipped without TEST_DB_DSN)
@@ -76,6 +76,7 @@ Locally the opcache extension prints load warnings on stderr. They are harmless.
 
 **Architecture** (details: [docs/architecture.md](docs/architecture.md)):
 - `bin/console` → `src/Commands/*` → `Services/SyncService` → `Weather/Ecowitt/EcowittClient` + `EcowittParser` → `IngestionService` (DerivedValues, QualityControl) → repositories. `RainfallService` derives `rainfall_increment` from counters, and `AggregationService` builds `weather_daily_summary` over local days.
+- `weather:forecast` → `ForecastService` → `Weather/OpenMeteo/*` → `ForecastRepository` (`weather_forecast_daily`). It is a third-party forecast: always attributed, never mixed with measurements, off in demo mode.
 - `public/index.php` → `Http/Kernel` (routes, rate limit, ETag, CSP headers) → `Controllers/PageController` (PHP templates in `templates/`) or `ApiController` (`HistoryService`, `CurrentWeatherService`, `ExportService`).
 - `Support/Container` is the composition root, and `Support/Config` validates every env variable. The metric allowlist with units, aggregation and plausibility limits lives in `Weather/Metrics`.
 - Frontend: `public/assets/js/{dashboard,historical}.js` with `lib/core.js` (i18n, fmt, api) and `lib/charts.js` (lazy ECharts). Server data reaches JS via `<script type="application/json">` blocks, never inline JS or styles.

@@ -21,6 +21,7 @@ final class Console
         StatusCommand::class,
         TestApiCommand::class,
         AggregateCommand::class,
+        ForecastCommand::class,
         DemoSeedCommand::class,
     ];
 

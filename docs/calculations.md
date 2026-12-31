@@ -1,7 +1,7 @@
 # Calculations and meteorological rules
 
 Every value shown is either measured by the station or computed by one of the formulas below.
-No forecast or third-party observation is used. Values computed by the server are listed in
+The only third-party data is the [forecast](#forecast-open-meteo), which is kept apart. Values computed by the server are listed in
 `derived_fields`, and the UI marks them "calculat". Estimates are marked "estimat".
 
 ## Units
@@ -104,3 +104,21 @@ These come only from measurements:
 Sunrise, sunset and solar noon come from PHP `date_sun_info()`. Solar elevation uses the NOAA solar position
 equations. Moon phase and illuminated fraction use Meeus,
 *Astronomical Algorithms* (2nd ed.), chapter 47 mean elements and equation 48.4 for the phase angle.
+
+## Forecast (Open-Meteo)
+
+`weather:forecast` requests daily values from https://api.open-meteo.com/v1/forecast (default model
+selection) and stores them unmodified in `weather_forecast_daily`. The application computes no forecast
+of its own, and forecast values never enter measurements, statistics, records or exports.
+
+- **Location**: coordinates rounded to two decimals (about 1 km), plus `STATION_ALTITUDE` for downscaling.
+- **Sky condition**: the WMO code of the *most severe* weather expected during the day, not the prevailing one.
+- **Precipitation probability**: `precipitation_probability_max`, the daily maximum. **Wind**: daily maximum at
+  10 m and dominant direction.
+- **Validation**: a response with an unexpected structure or unit is rejected and the previous forecast is kept.
+  Missing values are `NULL`.
+- **Age**: marked as outdated after 6 h, and hidden after 24 h.
+- **Limitation**: Open-Meteo applies one fixed UTC offset to the whole response, so daily values around a DST
+  change may be shifted by one hour.
+- **Terms**: free for non-commercial use, without ads or subscriptions. Data is CC BY 4.0, so the link next to
+  the forecast is mandatory.

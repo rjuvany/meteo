@@ -21,6 +21,7 @@ erDiagram
     weather_stations ||--o{ weather_sensors : has
     weather_sensors  ||--o{ weather_sensor_readings : records
     weather_stations ||--o{ weather_daily_summary : summarises
+    weather_stations ||--o{ weather_forecast_daily : "is forecast"
     weather_stations |o--o{ weather_sync_logs : logs
 
     weather_stations {
@@ -82,6 +83,17 @@ erDiagram
         smallint wind_direction_avg "circular mean"
         real availability_pct
     }
+    weather_forecast_daily {
+        integer station_id PK
+        date forecast_date PK
+        smallint weather_code "WMO"
+        real temperature_min
+        real temperature_max
+        real precipitation_sum
+        smallint precipitation_probability
+        real wind_gust_max
+        timestamptz fetched_at
+    }
     weather_sync_logs {
         bigint id PK
         integer station_id FK
@@ -106,6 +118,7 @@ erDiagram
 - **Missing values** are `NULL`, never `0`.
 - **Quality flags.** Implausible values are kept, and the column name is recorded with a reason in
   `quality_flags`. Statistics and records exclude flagged values.
+- **Forecast.** `weather_forecast_daily` holds only the latest Open-Meteo forecast. Each run replaces it in one transaction.
 - **Retention.** `raw_payload` is cleared after `RAW_PAYLOAD_RETENTION_DAYS` by `weather:aggregate`.
   Measurements are never deleted automatically.
 

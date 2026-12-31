@@ -93,6 +93,11 @@ final class Config
             $errors[] = 'ECOWITT_BASE_URL must use https://.';
         }
 
+        $forecastUrl = rtrim($get('OPEN_METEO_BASE_URL', 'https://api.open-meteo.com/v1'), '/');
+        if (!preg_match('#^https://#i', $forecastUrl)) {
+            $errors[] = 'OPEN_METEO_BASE_URL must use https://.';
+        }
+
         $mac = strtoupper($get('ECOWITT_MAC'));
         if ($mac !== '' && !preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/', $mac)) {
             $errors[] = 'ECOWITT_MAC must look like AA:BB:CC:DD:EE:FF.';
@@ -134,6 +139,8 @@ final class Config
             'ecowitt.connect_timeout' => $connectTimeout,
             'ecowitt.timeout' => $timeout,
             'ecowitt.max_retries' => $retries,
+            'forecast.enabled' => self::toBool($get('FORECAST_ENABLED', 'true')),
+            'forecast.base_url' => $forecastUrl,
             'weather.sync_interval' => $syncInterval,
             'weather.refresh_interval' => $refresh,
             'weather.stale_threshold' => $stale,
@@ -179,6 +186,12 @@ final class Config
     public function isDemo(): bool
     {
         return $this->bool('app.demo');
+    }
+
+    /** Demo mode never shows a real forecast next to synthetic measurements. */
+    public function forecastEnabled(): bool
+    {
+        return $this->bool('forecast.enabled') && !$this->isDemo();
     }
 
     public function isDebug(): bool

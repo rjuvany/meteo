@@ -565,6 +565,19 @@ select { appearance: none; padding-right: 36px; background-image: linear-gradien
 .chip-toggle input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 .chip-toggle input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
 
+/* ---------- Forecast ---------- */
+.forecast { margin-block: var(--space-5); }
+.forecast__days { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
+.forecast__note { margin-top: var(--space-2); font-size: .8125rem; color: var(--text-muted); }
+.forecast-day__name { font-size: 1rem; }
+.forecast-day__name small { margin-left: 4px; font-size: .8125rem; font-weight: 500; color: var(--text-muted); }
+.forecast-day__main { display: flex; align-items: center; gap: var(--space-3); margin-block: var(--space-2); min-height: 48px; }
+.forecast-day__icon { width: 40px; height: 40px; flex-shrink: 0; color: var(--accent); }
+.forecast-day__condition { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; }
+.forecast-day__temp { display: flex; gap: var(--space-2); font-family: var(--font-num); font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.forecast-day__min { color: var(--c-temp-2); }
+.forecast-day__max { color: var(--c-temp); }
+
 /* ---------- Charts ---------- */
 .charts { margin-top: var(--space-6); }
 .chart-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-3); }
@@ -650,6 +663,7 @@ select { appearance: none; padding-right: 36px; background-image: linear-gradien
 @media (min-width: 768px) {
     h1 { font-size: 1.75rem; }
     .hero { padding: var(--space-6); }
+    .forecast__days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .hero__facts { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .hero__icon { width: 84px; height: 84px; }
     .hero__description { font-size: 1.375rem; }

@@ -6,6 +6,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 
 */5 * * * *  www-data  cd /var/www/meteo && php bin/console weather:sync --quiet >/dev/null 2>&1
 7 * * * *    www-data  cd /var/www/meteo && php bin/console weather:aggregate >/dev/null 2>&1
+17 * * * *   www-data  cd /var/www/meteo && php bin/console weather:forecast --quiet >/dev/null 2>&1
 23 3 * * *   www-data  cd /var/www/meteo && php bin/console weather:backfill --days=7 >/dev/null 2>&1
 # Nightly database backup (see scripts/backup.sh). Runs as postgres: peer authentication, no password.
 45 2 * * *   postgres  /var/www/meteo/scripts/backup.sh >/dev/null 2>&1

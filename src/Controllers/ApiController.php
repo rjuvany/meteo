@@ -38,6 +38,18 @@ final class ApiController
         return Response::json($data, 200, $this->meta(), 'public, max-age=15, stale-while-revalidate=30');
     }
 
+    public function forecast(Request $request): Response
+    {
+        $context = $this->app->stationContext();
+        $data = $this->app->cache()->remember(
+            $this->cacheKey('forecast', []),
+            $this->app->config()->int('cache.ttl'),
+            fn (): array => $this->app->forecast()->forecast($context->id()),
+        );
+
+        return Response::json($data, 200, $this->meta(), 'public, max-age=60');
+    }
+
     public function history(Request $request): Response
     {
         $stationId = $this->stationId();

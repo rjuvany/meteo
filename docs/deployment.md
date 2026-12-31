@@ -189,13 +189,13 @@ find public/assets -type f -exec sha256sum {} + | sort | sha256sum | cut -c1-10 
 ```sh
 sudo cp deploy/systemd/meteo-* /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now meteo-sync.timer meteo-aggregate.timer meteo-backfill.timer
+sudo systemctl enable --now meteo-sync.timer meteo-aggregate.timer meteo-forecast.timer meteo-backfill.timer
 systemctl list-timers 'meteo-*'
 sudo cp deploy/logrotate/meteo /etc/logrotate.d/meteo
 ```
 
-The timers run `weather:sync` every 5 minutes, `weather:aggregate` hourly and `weather:backfill`
-daily, as `www-data`.
+The timers run `weather:sync` every 5 minutes, `weather:aggregate` and `weather:forecast` hourly, and
+`weather:backfill` daily, as `www-data`.
 
 **10. Nightly backup**
 

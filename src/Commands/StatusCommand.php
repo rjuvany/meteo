@@ -75,6 +75,13 @@ final class StatusCommand extends Command
             $age !== null ? sprintf(' (%s ago%s)', self::duration($age), $stale ? ', STALE' : '') : '',
         ));
 
+        $forecastAt = $config->forecastEnabled() ? $this->app->forecasts()->fetchedAt($id) : null;
+        $this->line('  Forecast:      ' . match (true) {
+            !$config->forecastEnabled() => 'disabled',
+            $forecastAt === null => 'none yet (run: php bin/console weather:forecast)',
+            default => sprintf('%s (%s ago)', $forecastAt->setTimezone($config->timezone())->format('Y-m-d H:i:s'), self::duration(time() - $forecastAt->getTimestamp())),
+        });
+
         $this->line();
         $this->line('Recent runs:');
         $rows = [];

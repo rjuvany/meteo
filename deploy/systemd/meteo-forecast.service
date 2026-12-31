@@ -1,0 +1,17 @@
+[Unit]
+Description=Estació Meteo: fetch the Open-Meteo forecast
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/meteo
+ExecStart=/usr/bin/php /var/www/meteo/bin/console weather:forecast --quiet
+TimeoutStartSec=180
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/www/meteo/storage

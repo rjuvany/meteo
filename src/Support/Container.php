@@ -6,6 +6,7 @@ namespace Meteo\Support;
 
 use Meteo\Database\ConnectionFactory;
 use Meteo\Database\Database;
+use Meteo\Repositories\ForecastRepository;
 use Meteo\Repositories\HistoryRepository;
 use Meteo\Repositories\MeasurementRepository;
 use Meteo\Repositories\SensorRepository;
@@ -15,6 +16,7 @@ use Meteo\Repositories\SyncLogRepository;
 use Meteo\Services\AggregationService;
 use Meteo\Services\CurrentWeatherService;
 use Meteo\Services\ExportService;
+use Meteo\Services\ForecastService;
 use Meteo\Services\HistoryService;
 use Meteo\Services\IngestionService;
 use Meteo\Services\RainfallService;
@@ -24,6 +26,7 @@ use Meteo\Weather\Astronomy;
 use Meteo\Weather\DerivedValues;
 use Meteo\Weather\Ecowitt\EcowittClient;
 use Meteo\Weather\Ecowitt\EcowittParser;
+use Meteo\Weather\OpenMeteo\OpenMeteoClient;
 use Meteo\Weather\QualityControl;
 use Meteo\Weather\RainfallCalculator;
 use Psr\Log\LoggerInterface;
@@ -186,6 +189,22 @@ final class Container
             $this->history(),
             $this->syncLogs(),
             $this->astronomy(),
+        ));
+    }
+
+    public function forecasts(): ForecastRepository
+    {
+        return $this->once(ForecastRepository::class, fn (): ForecastRepository => new ForecastRepository($this->db()));
+    }
+
+    public function forecast(): ForecastService
+    {
+        return $this->once(ForecastService::class, fn (): ForecastService => new ForecastService(
+            $this->config,
+            new OpenMeteoClient($this->config, $this->logger()),
+            $this->forecasts(),
+            $this->stations(),
+            $this->syncLogs(),
         ));
     }
 

@@ -6,6 +6,7 @@ It has a live dashboard (`/`), a historical analysis page (`/historical`) and a 
 
 - PHP 8.4+ (8.5 recommended) and PostgreSQL 17+. No framework and no Node.js.
 - Data comes from the official Ecowitt Cloud API v3, called only from CLI commands on the server.
+- Three-day forecast from [Open-Meteo](https://open-meteo.com/) (no key; non-commercial use), shown apart from the measurements.
 - Rainfall is derived from cumulative counters, wind direction uses circular statistics, and implausible values are flagged and never deleted.
 - PWA with offline fallback. Cached data is never presented as live.
 - Demo mode with clearly labelled synthetic data, isolated from real measurements.
@@ -37,6 +38,7 @@ php bin/console weather:sync              # latest values (schedule every 5 min)
 | `weather:import [--days=N \| --from=DATE --to=DATE]` | Import history from Ecowitt in 24 h windows. |
 | `weather:backfill [--days=N]` | Find gaps and recover them from the history API. |
 | `weather:aggregate [--days=N \| --all \| --from --to]` | Recompute rain increments, daily summaries and retention. |
+| `weather:forecast [--quiet]` | Fetch the daily forecast from Open-Meteo (schedule hourly). |
 | `weather:status` | Configuration, database, freshness and recent runs. |
 | `weather:test-api [--history] [--raw]` | Diagnose the Ecowitt connection. |
 | `weather:demo-seed [--months=N]` | Generate demo history (only with `DEMO_MODE=true`). |
@@ -65,4 +67,4 @@ The integration tests need a disposable database and are skipped without `TEST_D
 ## Licences
 
 Third-party assets are hosted locally: Apache ECharts (Apache-2.0) and Lucide icons (ISC). Their licence
-texts are in `public/assets/vendor/`.
+texts are in `public/assets/vendor/`. Forecast data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).

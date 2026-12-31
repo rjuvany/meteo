@@ -48,6 +48,30 @@ final class Format
         return sprintf('%d %s %s, %s', (int) $date->format('j'), $month, $date->format('Y'), $date->format('H:i'));
     }
 
+    /** "Avui", "Demà", "Demà passat" (otherwise empty) for a local YYYY-MM-DD date. */
+    public function relativeDay(string $date, ?\DateTimeImmutable $now = null): string
+    {
+        $today = ($now ?? new \DateTimeImmutable('now'))->setTimezone($this->timezone)->format('Y-m-d');
+        $offset = (int) (new \DateTimeImmutable($today))->diff(new \DateTimeImmutable($date))->format('%r%a');
+
+        return match ($offset) {
+            0 => $this->t->get('forecast.today'),
+            1 => $this->t->get('forecast.tomorrow'),
+            2 => $this->t->get('forecast.day_after'),
+            default => '',
+        };
+    }
+
+    /** "dj. 31 des." for a local YYYY-MM-DD date. */
+    public function shortDay(string $date): string
+    {
+        $day = new \DateTimeImmutable($date);
+        $weekday = $this->t->group('weekdays_short')[(int) $day->format('w')] ?? '';
+        $month = $this->t->group('months_short')[(int) $day->format('n') - 1] ?? '';
+
+        return sprintf('%s %d %s', $weekday, (int) $day->format('j'), $month);
+    }
+
     /** Relative age: "fa 3 min". */
     public function age(?int $seconds): string
     {

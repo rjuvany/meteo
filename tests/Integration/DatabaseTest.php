@@ -7,6 +7,7 @@ namespace Meteo\Tests\Integration;
 use Meteo\Database\Database;
 use Meteo\Database\Migrator;
 use Meteo\Models\Measurement;
+use Meteo\Repositories\ForecastRepository;
 use Meteo\Repositories\HistoryRepository;
 use Meteo\Repositories\MeasurementRepository;
 use Meteo\Repositories\StationRepository;
@@ -156,5 +157,25 @@ final class DatabaseTest extends TestCase
         self::assertSame(1, (int) $stats['calm']);
         $mean = (float) $stats['mean'];
         self::assertEqualsWithDelta(0.0, min($mean, 360.0 - $mean), 0.5, 'vector mean of 350° and 10° is north, calm excluded');
+    }
+
+    public function testForecastIsReplacedAtomically(): void
+    {
+        $row = static fn (string $date, ?float $rain): array => [
+            'forecast_date' => $date, 'weather_code' => 3, 'temperature_min' => -1.5, 'temperature_max' => 14.2,
+            'precipitation_sum' => $rain, 'precipitation_probability' => null, 'wind_speed_max' => 15.0,
+            'wind_gust_max' => 27.0, 'wind_direction' => 350,
+        ];
+        $repo = new ForecastRepository(self::$db);
+        $repo->replace(self::$stationId, [$row('2026-12-30', 0.0), $row('2026-12-31', 1.0)], new \DateTimeImmutable('2026-12-30T10:00:00Z'));
+        $repo->replace(self::$stationId, [$row('2026-12-31', null), $row('2027-01-01', 0.0)], new \DateTimeImmutable('2026-12-31T10:00:00Z'));
+
+        $rows = $repo->from(self::$stationId, '2026-01-01', 10);
+        self::assertSame(['2026-12-31', '2027-01-01'], array_column($rows, 'forecast_date'), 'past days are removed');
+        self::assertNull($rows[0]['precipitation_sum']);
+        self::assertSame(0.0, (float) $rows[1]['precipitation_sum']);
+        self::assertSame(-1.5, (float) $rows[0]['temperature_min']);
+        self::assertSame('2026-12-31T10:00:00Z', MeasurementRepository::ts($repo->fetchedAt(self::$stationId)));
+        self::assertCount(1, $repo->from(self::$stationId, '2027-01-01', 10));
     }
 }
